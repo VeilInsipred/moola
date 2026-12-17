@@ -175,7 +175,7 @@ describe('Deduplication & ledger acceptance criteria', () => {
     expect(worldBefore.buildings.every((b) => !b.unlocked)).toBe(true);
 
     // Reviewing unique tx once increments count by 1 regardless of edits
-    const uniqueSet = new Set(progressBefore.reviewedUniqueIds);
+    const uniqueSet = new Set<string>(progressBefore.reviewedUniqueIds);
     uniqueSet.add('tx-1');
     uniqueSet.add('tx-1');
     expect(uniqueSet.size).toBe(1);

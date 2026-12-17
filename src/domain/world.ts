@@ -32,8 +32,8 @@ export const CATEGORY_BUILDING_META: Record<
     accentColor: '#C65D50',
   },
   Transport: {
-    buildingName: 'Transit Stop',
-    description: 'Sage shelter & route sign representing rides and commutes.',
+    buildingName: 'Transit Canopy Hub',
+    description: 'Yellow station canopy & mini-bus bay representing rides and commutes.',
     color: '#DDE8D3',
     accentColor: '#163D2B',
   },
@@ -56,8 +56,8 @@ export const CATEGORY_BUILDING_META: Record<
     accentColor: '#647569',
   },
   Leisure: {
-    buildingName: 'Pocket Park',
-    description: 'Shaded pergola and benches for downtime and cinema nights.',
+    buildingName: 'Sports Pitch & Park',
+    description: 'Turf field with bleachers and palms for downtime and cinema nights.',
     color: '#C7DEC0',
     accentColor: '#28784F',
   },
