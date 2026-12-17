@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { buildInsight } from '../domain/ledger';
 import { formatMoney } from '../domain/money';
@@ -39,6 +39,27 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
 
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [showPrivacySheet, setShowPrivacySheet] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<
+    'all' | 'pending' | 'expenses' | 'income' | 'excluded'
+  >('all');
+
+  const filteredTransactions = useMemo(() => {
+    return transactions.filter((tx) => {
+      if (activityFilter === 'pending') {
+        return tx.reviewStatus === 'pending' && !tx.excluded && tx.status !== 'failed';
+      }
+      if (activityFilter === 'expenses') {
+        return tx.direction === 'debit' && tx.status === 'completed' && !tx.excluded;
+      }
+      if (activityFilter === 'income') {
+        return tx.direction === 'credit' || tx.direction === 'refund';
+      }
+      if (activityFilter === 'excluded') {
+        return tx.excluded || tx.status === 'failed' || tx.status === 'pending';
+      }
+      return true;
+    });
+  }, [activityFilter, transactions]);
 
   const bucket = ledgerSummary.totalsByCurrency[activeCurrency];
   const insight = buildInsight(ledgerSummary, activeCurrency, formatMoney);
@@ -292,17 +313,39 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              marginBottom: 10,
+              marginBottom: 8,
             }}
           >
             <h2 className="section-heading" style={{ fontSize: 18 }}>
               Recent activity
             </h2>
-            <span className="caption">{transactions.length} items</span>
+            <span className="caption">{filteredTransactions.length} shown</span>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 10, paddingBottom: 2 }}>
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'pending', label: 'Needs review' },
+                { id: 'expenses', label: 'Expenses' },
+                { id: 'income', label: 'Income' },
+                { id: 'excluded', label: 'Excluded / Failed' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`pill-chip ${activityFilter === f.id ? 'active' : ''}`}
+                style={{ minHeight: 30, fontSize: 12, padding: '0 12px' }}
+                onClick={() => setActivityFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {transactions.map((tx) => {
+            {filteredTransactions.map((tx) => {
               const isCredit = tx.direction === 'credit' || tx.direction === 'refund';
               const dimmed = tx.excluded || tx.status === 'failed';
               return (

@@ -1,9 +1,21 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertCircle, CheckCircle2, FileText, Lock, Mail, PlusCircle, Upload, X } from 'lucide-react';
-import { useMemo, useState, type ChangeEvent } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  FileText,
+  Mail,
+  PlusCircle,
+  ShieldCheck,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { GMAIL_APPS_SCRIPT, parseBatchInput } from '../domain/batchParser';
 import { SAMPLE_RECEIPT_PRESETS } from '../domain/fixtures';
 import { formatMoney, parseMajorStringToMinor } from '../domain/money';
-import { parseReceiptText } from '../domain/parser';
 import {
   CATEGORIES,
   type Category,
@@ -12,20 +24,56 @@ import {
 } from '../domain/types';
 import { useMoola } from '../state/MoolaContext';
 
-type ImportTab = 'paste' | 'manual' | 'gmail';
+export type ImportTab = 'gmail' | 'paste' | 'manual';
+
+const SAMPLE_GMAIL_BUNDLE = JSON.stringify([
+  {
+    messageId: 'gmail-demo-gtb-01',
+    from: 'GeNS@gtbank.com',
+    subject: 'GTBank Debit Alert',
+    date: new Date().toISOString(),
+    body: 'Acct: 012***8901\nAmt: NGN14,500.00 DR\nDesc: POS/CHICKEN REPUBLIC LEKKI\nAvail Bal: NGN245,100.00\nRef: GTB992831',
+  },
+  {
+    messageId: 'gmail-demo-opay-02',
+    from: 'alerts@opayweb.com',
+    subject: 'OPay Transfer Successful',
+    date: new Date().toISOString(),
+    body: 'Transfer of ₦7,500.00 to TUNDE ADEYEMI successful. Fee: ₦10.00. Bal: ₦48,190.00. Ref: OPY202612170041',
+  },
+  {
+    messageId: 'gmail-demo-paystack-03',
+    from: 'receipts@paystack.com',
+    subject: 'Your receipt from Bolt Ride',
+    date: new Date().toISOString(),
+    body: 'Paid to: Bolt Ride Lagos\nAmount: NGN 3,400.00\nStatus: Successful\nReference: PSK_BOLT_7721',
+  },
+]);
 
 export function ImportModal({
   open,
+  initialTab = 'paste',
   onClose,
 }: {
   open: boolean;
+  initialTab?: ImportTab;
   onClose: () => void;
 }) {
-  const { merchantRules, importTransaction, reducedMotion } = useMoola();
-  const [tab, setTab] = useState<ImportTab>('paste');
+  const { merchantRules, importTransaction, importBatchTransactions, transactions, reducedMotion } =
+    useMoola();
+  const [tab, setTab] = useState<ImportTab>(initialTab);
+  const [copiedScript, setCopiedScript] = useState(false);
 
-  // Paste / upload state
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+      setErrorMsg(null);
+    }
+  }, [open, initialTab]);
+
+  // Paste / Gmail batch state
   const [rawText, setRawText] = useState('');
+  const [gmailOutput, setGmailOutput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [overrideRecipient, setOverrideRecipient] = useState<string | null>(null);
   const [overrideCategory, setOverrideCategory] = useState<Category | null>(null);
@@ -38,55 +86,79 @@ export function ImportModal({
   const [manualDirection, setManualDirection] = useState<TransactionDirection>('debit');
   const [manualCategory, setManualCategory] = useState<Category | ''>('');
 
-  const parsed = useMemo(() => {
+  const pasteBatch = useMemo(() => {
     if (!rawText.trim()) return null;
-    return parseReceiptText(rawText, merchantRules);
-  }, [rawText, merchantRules]);
+    return parseBatchInput(rawText, transactions, merchantRules);
+  }, [rawText, transactions, merchantRules]);
 
-  const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setRawText(reader.result);
-        setOverrideRecipient(null);
-        setOverrideCategory(null);
-        setOverrideDirection(null);
-        setErrorMsg(null);
-      }
-    };
-    reader.readAsText(file);
+  const gmailBatch = useMemo(() => {
+    if (!gmailOutput.trim()) return null;
+    return parseBatchInput(gmailOutput, transactions, merchantRules);
+  }, [gmailOutput, transactions, merchantRules]);
+
+  const handleCopyScript = async () => {
+    try {
+      await navigator.clipboard.writeText(GMAIL_APPS_SCRIPT);
+      setCopiedScript(true);
+      setTimeout(() => setCopiedScript(false), 2500);
+    } catch {
+      setErrorMsg('Clipboard blocked — you can select and copy the script box manually.');
+    }
+  };
+
+  const handleMultiFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    try {
+      const contents = await Promise.all(files.map((f) => f.text()));
+      const combined = contents.join('\n\n---\n\n');
+      setRawText(combined);
+      setOverrideRecipient(null);
+      setOverrideCategory(null);
+      setOverrideDirection(null);
+      setErrorMsg(null);
+    } catch {
+      setErrorMsg('Could not read one or more selected files.');
+    }
     e.target.value = '';
   };
 
-  const handleSaveParsed = () => {
-    if (!parsed?.ok || !parsed.transaction) {
-      setErrorMsg('Please paste supported receipt text or switch to Manual Entry.');
+  const handleSaveBatch = (sourceText: string, mode: 'gmail' | 'paste') => {
+    const summary = parseBatchInput(sourceText, transactions, merchantRules);
+    const uniqueDrafts = summary.items
+      .filter((item) => item.duplicateStatus !== 'exact_duplicate')
+      .map((item) => item.tx);
+
+    if (uniqueDrafts.length === 0) {
+      setErrorMsg(
+        summary.items.length > 0
+          ? 'Every receipt in this batch is already in your ledger (duplicates blocked).'
+          : 'No valid receipt amounts found. Check the text or use Manual Entry.'
+      );
       return;
     }
 
-    const tx = {
-      ...parsed.transaction,
-      recipient: (overrideRecipient ?? parsed.transaction.recipient).trim() || 'Unlisted recipient',
-      direction: overrideDirection ?? parsed.transaction.direction,
-      category:
-        (overrideDirection ?? parsed.transaction.direction) === 'debit'
-          ? (overrideCategory ?? parsed.transaction.category)
-          : null,
-      reviewStatus: 'pending' as const,
-    };
-
-    const result = importTransaction(tx, 'paste');
-    if (!result.added) {
-      setErrorMsg(`Duplicate blocked: ${result.duplicateReason}`);
-      return;
+    // Apply single-item edits if only 1 item in Paste mode
+    if (mode === 'paste' && uniqueDrafts.length === 1 && summary.kind === 'single_text') {
+      const single = uniqueDrafts[0];
+      const nextDir = overrideDirection ?? single.direction;
+      uniqueDrafts[0] = {
+        ...single,
+        recipient: (overrideRecipient ?? single.recipient).trim() || 'Unlisted recipient',
+        direction: nextDir,
+        category: nextDir === 'debit' ? (overrideCategory ?? single.category) : null,
+      };
     }
 
-    setRawText('');
-    setOverrideRecipient(null);
-    setOverrideCategory(null);
-    setOverrideDirection(null);
+    importBatchTransactions(uniqueDrafts, mode === 'gmail' ? 'file' : 'paste');
+    if (mode === 'gmail') {
+      setGmailOutput('');
+    } else {
+      setRawText('');
+      setOverrideRecipient(null);
+      setOverrideCategory(null);
+      setOverrideDirection(null);
+    }
     setErrorMsg(null);
     onClose();
   };
@@ -135,15 +207,10 @@ export function ImportModal({
     onClose();
   };
 
-  const switchToManualWithDraft = () => {
-    if (parsed?.draft) {
-      setManualCurrency(parsed.draft.currency || 'NGN');
-      setManualRecipient(parsed.draft.recipient || '');
-      setManualDirection(parsed.draft.direction || 'debit');
-    }
-    setErrorMsg(null);
-    setTab('manual');
-  };
+  const singleItem =
+    pasteBatch?.kind === 'single_text' && pasteBatch.items.length === 1
+      ? pasteBatch.items[0]
+      : null;
 
   return (
     <AnimatePresence>
@@ -193,9 +260,9 @@ export function ImportModal({
               }}
             >
               <div>
-                <h2 className="section-heading">Add receipt</h2>
+                <h2 className="section-heading">Import receipts</h2>
                 <p className="caption" style={{ margin: '2px 0 0' }}>
-                  Ephemeral session parsing · never stored in browser storage
+                  Real-time ephemeral parsing · zero browser storage of receipts
                 </p>
               </div>
               <button
@@ -221,13 +288,23 @@ export function ImportModal({
             <div style={{ display: 'flex', gap: 8, marginBottom: 16, overflowX: 'auto' }}>
               <button
                 type="button"
+                className={`pill-chip ${tab === 'gmail' ? 'active' : ''}`}
+                onClick={() => {
+                  setTab('gmail');
+                  setErrorMsg(null);
+                }}
+              >
+                <Mail size={14} /> Gmail Bridge
+              </button>
+              <button
+                type="button"
                 className={`pill-chip ${tab === 'paste' ? 'active' : ''}`}
                 onClick={() => {
                   setTab('paste');
                   setErrorMsg(null);
                 }}
               >
-                <FileText size={14} /> Paste / File
+                <FileText size={14} /> Paste / .eml
               </button>
               <button
                 type="button"
@@ -237,17 +314,7 @@ export function ImportModal({
                   setErrorMsg(null);
                 }}
               >
-                <PlusCircle size={14} /> Manual entry
-              </button>
-              <button
-                type="button"
-                className={`pill-chip ${tab === 'gmail' ? 'active' : ''}`}
-                onClick={() => {
-                  setTab('gmail');
-                  setErrorMsg(null);
-                }}
-              >
-                <Mail size={14} /> Gmail
+                <PlusCircle size={14} /> Manual
               </button>
             </div>
 
@@ -273,6 +340,102 @@ export function ImportModal({
               </div>
             )}
 
+            {/* TAB 1: GMAIL APPS SCRIPT BRIDGE (Zero GCP setup!) */}
+            {tab === 'gmail' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="card-sage" style={{ padding: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
+                    <ShieldCheck size={16} color="var(--brand-primary)" />
+                    Pull real Gmail receipts without Cloud Console
+                  </div>
+                  <p className="caption" style={{ margin: 0, fontSize: 12.5, color: 'var(--text-primary)' }}>
+                    Runs safely inside your own Google account via Apps Script—no Google Cloud
+                    OAuth approval needed. Searches only Nigerian bank & fintech senders from
+                    the last 30 days.
+                  </p>
+                </div>
+
+                {/* 3 Simple Steps */}
+                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700 }}>
+                    Step 1 · Copy the sender-filtered script
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="pill-btn pill-btn-primary"
+                      style={{ flex: 1, minHeight: 40, fontSize: 13.5 }}
+                      onClick={handleCopyScript}
+                    >
+                      {copiedScript ? <Check size={15} /> : <Copy size={15} />}
+                      {copiedScript ? 'Copied script!' : 'Copy Gmail Script'}
+                    </button>
+                    <a
+                      href="https://script.google.com/home/start"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="pill-btn pill-btn-outline"
+                      style={{ minHeight: 40, fontSize: 13, textDecoration: 'none' }}
+                    >
+                      Open Apps Script <ExternalLink size={13} />
+                    </a>
+                  </div>
+
+                  <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>
+                    Step 2 · Run it in script.google.com & copy the log
+                  </div>
+                  <p className="caption" style={{ margin: 0, fontSize: 12.5 }}>
+                    Click <strong>New project</strong> → paste → hit <strong>Run</strong> →
+                    approve your own script → copy the Execution Log output.
+                  </p>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginTop: 4,
+                    }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 700 }}>
+                      Step 3 · Paste log output here
+                    </span>
+                    <button
+                      type="button"
+                      className="pill-chip"
+                      style={{ minHeight: 28, fontSize: 11.5 }}
+                      onClick={() => {
+                        setGmailOutput(SAMPLE_GMAIL_BUNDLE);
+                        setErrorMsg(null);
+                      }}
+                    >
+                      Load sample Gmail log
+                    </button>
+                  </div>
+
+                  <textarea
+                    className="textarea-field"
+                    style={{ minHeight: 96, fontSize: 12.5 }}
+                    aria-label="Gmail Apps Script output"
+                    placeholder="Paste the Execution Log (or JSON array) from script.google.com..."
+                    value={gmailOutput}
+                    onChange={(e) => {
+                      setGmailOutput(e.target.value);
+                      setErrorMsg(null);
+                    }}
+                  />
+                </div>
+
+                {gmailBatch && (
+                  <BatchPreviewCard
+                    batch={gmailBatch}
+                    onImport={() => handleSaveBatch(gmailOutput, 'gmail')}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: PASTE / MULTI-.EML UPLOAD */}
             {tab === 'paste' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div>
@@ -284,7 +447,7 @@ export function ImportModal({
                       marginBottom: 6,
                     }}
                   >
-                    <span className="caption">Try a sample Nigerian receipt:</span>
+                    <span className="caption">1-tap Nigerian sample alerts:</span>
                     <label
                       style={{
                         display: 'inline-flex',
@@ -296,11 +459,12 @@ export function ImportModal({
                         cursor: 'pointer',
                       }}
                     >
-                      <Upload size={13} /> Upload .txt / .eml
+                      <Upload size={13} /> Upload .eml / .txt (batch)
                       <input
                         type="file"
-                        accept=".txt,.eml,text/plain"
-                        onChange={handleFileUpload}
+                        multiple
+                        accept=".txt,.eml,.json,text/plain,application/json"
+                        onChange={handleMultiFileUpload}
                         style={{ display: 'none' }}
                       />
                     </label>
@@ -329,7 +493,7 @@ export function ImportModal({
                 <textarea
                   className="textarea-field"
                   aria-label="Receipt text"
-                  placeholder="Paste a GTBank, Access, OPay, Kuda, Paystack, or Flutterwave alert..."
+                  placeholder="Paste one or more GTBank, OPay, Kuda, Paystack, or Flutterwave alerts (separate multiple with ---)..."
                   value={rawText}
                   onChange={(e) => {
                     setRawText(e.target.value);
@@ -340,23 +504,23 @@ export function ImportModal({
                   }}
                 />
 
-                {parsed && !parsed.ok && (
+                {pasteBatch && pasteBatch.items.length === 0 && pasteBatch.errors.length > 0 && (
                   <div className="card" style={{ borderColor: 'rgba(198, 93, 80, 0.4)' }}>
                     <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, color: '#8E352B' }}>
-                      {parsed.reason}
+                      {pasteBatch.errors[0].reason}
                     </p>
                     <button
                       type="button"
                       className="pill-btn pill-btn-outline"
                       style={{ width: '100%' }}
-                      onClick={switchToManualWithDraft}
+                      onClick={() => setTab('manual')}
                     >
                       Fill fields manually instead
                     </button>
                   </div>
                 )}
 
-                {parsed?.ok && parsed.transaction && (
+                {singleItem && (
                   <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div
                       style={{
@@ -375,10 +539,10 @@ export function ImportModal({
                           color: 'var(--success)',
                         }}
                       >
-                        <CheckCircle2 size={14} /> Parsed from {parsed.transaction.source}
+                        <CheckCircle2 size={14} /> Parsed from {singleItem.tx.source}
                       </span>
                       <span className="caption">
-                        {parsed.transaction.reference ?? 'No ref'}
+                        {singleItem.tx.reference ?? 'No ref'}
                       </span>
                     </div>
 
@@ -390,10 +554,7 @@ export function ImportModal({
                       }}
                     >
                       <strong className="tabular" style={{ fontSize: 26, fontWeight: 800 }}>
-                        {formatMoney(
-                          parsed.transaction.amountMinor,
-                          parsed.transaction.currency
-                        )}
+                        {formatMoney(singleItem.tx.amountMinor, singleItem.tx.currency)}
                       </strong>
                       <span
                         className="pill-chip"
@@ -401,19 +562,18 @@ export function ImportModal({
                           minHeight: 26,
                           fontSize: 11,
                           background:
-                            parsed.transaction.status === 'failed'
+                            singleItem.tx.status === 'failed'
                               ? '#FCECE9'
-                              : parsed.transaction.status === 'pending'
+                              : singleItem.tx.status === 'pending'
                                 ? '#FEF5DF'
                                 : 'var(--brand-secondary)',
                         }}
                       >
-                        {parsed.transaction.status} ·{' '}
-                        {overrideDirection ?? parsed.transaction.direction}
+                        {singleItem.tx.status} · {overrideDirection ?? singleItem.tx.direction}
                       </span>
                     </div>
 
-                    {parsed.warnings.length > 0 && (
+                    {singleItem.warnings.length > 0 && (
                       <div
                         style={{
                           fontSize: 12,
@@ -423,7 +583,7 @@ export function ImportModal({
                           color: '#6C5313',
                         }}
                       >
-                        {parsed.warnings.map((w, idx) => (
+                        {singleItem.warnings.map((w, idx) => (
                           <div key={idx}>{w}</div>
                         ))}
                       </div>
@@ -436,7 +596,7 @@ export function ImportModal({
                       <input
                         id="parsed-recipient"
                         className="input-field"
-                        value={overrideRecipient ?? parsed.transaction.recipient}
+                        value={overrideRecipient ?? singleItem.tx.recipient}
                         onChange={(e) => setOverrideRecipient(e.target.value)}
                       />
                     </div>
@@ -449,7 +609,7 @@ export function ImportModal({
                         <select
                           id="parsed-direction"
                           className="select-field"
-                          value={overrideDirection ?? parsed.transaction.direction}
+                          value={overrideDirection ?? singleItem.tx.direction}
                           onChange={(e) =>
                             setOverrideDirection(e.target.value as TransactionDirection)
                           }
@@ -467,8 +627,8 @@ export function ImportModal({
                         <select
                           id="parsed-category"
                           className="select-field"
-                          disabled={(overrideDirection ?? parsed.transaction.direction) !== 'debit'}
-                          value={overrideCategory ?? parsed.transaction.category ?? ''}
+                          disabled={(overrideDirection ?? singleItem.tx.direction) !== 'debit'}
+                          value={overrideCategory ?? singleItem.tx.category ?? ''}
                           onChange={(e) =>
                             setOverrideCategory((e.target.value || null) as Category | null)
                           }
@@ -487,15 +647,23 @@ export function ImportModal({
                       type="button"
                       className="pill-btn pill-btn-primary"
                       style={{ width: '100%', marginTop: 4 }}
-                      onClick={handleSaveParsed}
+                      onClick={() => handleSaveBatch(rawText, 'paste')}
                     >
                       Add to ledger
                     </button>
                   </div>
                 )}
+
+                {pasteBatch && !singleItem && pasteBatch.items.length > 0 && (
+                  <BatchPreviewCard
+                    batch={pasteBatch}
+                    onImport={() => handleSaveBatch(rawText, 'paste')}
+                  />
+                )}
               </div>
             )}
 
+            {/* TAB 3: MANUAL ENTRY */}
             {tab === 'manual' && (
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 8 }}>
@@ -593,50 +761,78 @@ export function ImportModal({
                 </button>
               </div>
             )}
-
-            {tab === 'gmail' && (
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
-                    <Lock size={15} color="var(--brand-primary)" /> Gmail Receipt Sync
-                  </span>
-                  <span
-                    className="pill-chip"
-                    style={{ minHeight: 26, fontSize: 11, background: 'var(--surface-muted)' }}
-                  >
-                    Not configured
-                  </span>
-                </div>
-                <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                  Automatic inbox sync requires a server-side OAuth backend with restricted{' '}
-                  <code>gmail.readonly</code> scope. Moola never claims to restrict OAuth to
-                  receipts alone—when enabled, it filters by known payment senders and date
-                  window, parses bodies ephemerally, and lets you disconnect or delete anytime.
-                </p>
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 12,
-                    background: 'var(--surface-muted)',
-                    fontSize: 12.5,
-                  }}
-                >
-                  In this static frontend build, inbox OAuth is disabled. Use{' '}
-                  <strong>Paste / File (.eml)</strong> to parse real email receipts safely in
-                  memory.
-                </div>
-                <button
-                  type="button"
-                  className="pill-btn pill-btn-primary"
-                  onClick={() => setTab('paste')}
-                >
-                  Use Paste / .eml Import instead
-                </button>
-              </div>
-            )}
           </motion.div>
         </div>
       )}
     </AnimatePresence>
+  );
+}
+
+function BatchPreviewCard({
+  batch,
+  onImport,
+}: {
+  batch: ReturnType<typeof parseBatchInput>;
+  onImport: () => void;
+}) {
+  const uniqueItems = batch.items.filter((i) => i.duplicateStatus !== 'exact_duplicate');
+  const exactDupes = batch.items.length - uniqueItems.length;
+
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--success)' }}>
+          Found {uniqueItems.length} new receipt(s)
+        </span>
+        <span className="caption">
+          {exactDupes > 0 ? `${exactDupes} duplicate skipped` : `${batch.errors.length} skipped`}
+        </span>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 165, overflowY: 'auto' }}>
+        {batch.items.map((item, idx) => (
+          <div
+            key={idx}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '7px 10px',
+              borderRadius: 10,
+              background:
+                item.duplicateStatus === 'exact_duplicate'
+                  ? 'var(--surface-muted)'
+                  : 'var(--background)',
+              opacity: item.duplicateStatus === 'exact_duplicate' ? 0.6 : 1,
+              fontSize: 12.5,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {item.tx.recipient}
+              </div>
+              <div className="caption" style={{ fontSize: 11 }}>
+                {item.tx.source} ·{' '}
+                {item.duplicateStatus === 'exact_duplicate'
+                  ? 'Duplicate (skipped)'
+                  : item.tx.category ?? 'Unknown (needs review)'}
+              </div>
+            </div>
+            <strong className="tabular" style={{ flexShrink: 0, marginLeft: 8 }}>
+              {formatMoney(item.tx.amountMinor, item.tx.currency)}
+            </strong>
+          </div>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        className="pill-btn pill-btn-primary"
+        disabled={uniqueItems.length === 0}
+        onClick={onImport}
+      >
+        Import {uniqueItems.length} receipt{uniqueItems.length === 1 ? '' : 's'}
+      </button>
+    </div>
   );
 }

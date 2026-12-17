@@ -43,6 +43,7 @@ interface MoolaContextValue {
   ledgerSummary: LedgerSummary;
   worldState: ReturnType<typeof deriveWorldState>;
   pendingTransactions: Transaction[];
+  sessionUnlocks: string[];
   canUndo: boolean;
   lastToast: string | null;
   clearToast: () => void;
@@ -56,6 +57,10 @@ interface MoolaContextValue {
     draft: Omit<Transaction, 'id' | 'userId' | 'createdAt'>,
     sourceType: ImportSession['source']
   ) => { added: boolean; duplicateReason?: string; warning?: string };
+  importBatchTransactions: (
+    drafts: Array<Omit<Transaction, 'id' | 'userId' | 'createdAt'>>,
+    sourceType: ImportSession['source']
+  ) => { addedCount: number; skippedDuplicates: number; flaggedCount: number };
   confirmReview: (
     txId: string,
     category: Category | null,
@@ -93,6 +98,7 @@ export function MoolaProvider({ children }: { children: ReactNode }) {
   const [goal, setGoal] = useState<Goal | null>(null);
   const [importSession, setImportSession] = useState<ImportSession | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [sessionUnlocks, setSessionUnlocks] = useState<string[]>([]);
   const [lastToast, setLastToast] = useState<string | null>(null);
   const [preferredCurrency, setPreferredCurrency] = useState<string>('NGN');
 
@@ -138,6 +144,7 @@ export function MoolaProvider({ children }: { children: ReactNode }) {
       errorCount: 0,
     });
     setUndoStack([]);
+    setSessionUnlocks([]);
     setHasCompletedOnboarding(true);
     setActiveTab('today');
     setLastToast('Loaded synthetic Nigerian demo receipts');
@@ -150,6 +157,7 @@ export function MoolaProvider({ children }: { children: ReactNode }) {
     setGoal(null);
     setImportSession(null);
     setUndoStack([]);
+    setSessionUnlocks([]);
     setDataMode('ephemeral');
     setHasCompletedOnboarding(true);
     setActiveTab('today');
@@ -166,6 +174,7 @@ export function MoolaProvider({ children }: { children: ReactNode }) {
     setGoal(null);
     setImportSession(null);
     setUndoStack([]);
+    setSessionUnlocks([]);
     setDataMode('empty');
     setLastToast('Cleared all imported session data');
   }, []);
@@ -224,6 +233,67 @@ export function MoolaProvider({ children }: { children: ReactNode }) {
           : undefined;
       setLastToast(warning ?? `Added ${newTx.recipient}`);
       return { added: true, warning };
+    },
+    [dataMode, transactions]
+  );
+
+  const importBatchTransactions = useCallback(
+    (
+      drafts: Array<Omit<Transaction, 'id' | 'userId' | 'createdAt'>>,
+      sourceType: ImportSession['source']
+    ): { addedCount: number; skippedDuplicates: number; flaggedCount: number } => {
+      const running = [...transactions];
+      const newOnes: Transaction[] = [];
+      let skippedDuplicates = 0;
+      let flaggedCount = 0;
+
+      for (const draft of drafts) {
+        const dedupe = checkDuplicateTransaction(draft, running);
+        if (dedupe.status === 'exact_duplicate') {
+          skippedDuplicates += 1;
+          continue;
+        }
+        if (dedupe.status === 'potential_duplicate') {
+          flaggedCount += 1;
+        }
+        const tx: Transaction = {
+          ...draft,
+          id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          userId: dataMode === 'demo' ? 'demo-user' : 'ephemeral-user',
+          createdAt: new Date().toISOString(),
+          potentialDuplicateOf:
+            dedupe.status === 'potential_duplicate' ? dedupe.matchedId : null,
+        };
+        newOnes.push(tx);
+        running.unshift(tx);
+      }
+
+      if (newOnes.length > 0) {
+        setTransactions((prev) => [...newOnes, ...prev]);
+        if (dataMode === 'empty') {
+          setDataMode('ephemeral');
+        }
+        setPreferredCurrency(newOnes[0].currency.toUpperCase());
+        setHasCompletedOnboarding(true);
+      }
+
+      setImportSession((prev) => ({
+        id: `sess-${Date.now()}`,
+        source: sourceType,
+        dateRange: 'Gmail / Batch session',
+        lastSync: new Date().toISOString(),
+        parsedCount: (prev?.parsedCount ?? 0) + newOnes.length,
+        skippedCount: (prev?.skippedCount ?? 0) + skippedDuplicates,
+        errorCount: prev?.errorCount ?? 0,
+      }));
+
+      setLastToast(
+        newOnes.length > 0
+          ? `Imported ${newOnes.length} receipt(s)${skippedDuplicates > 0 ? ` (${skippedDuplicates} duplicate skipped)` : ''}`
+          : `All ${skippedDuplicates} receipt(s) were already in your ledger`
+      );
+
+      return { addedCount: newOnes.length, skippedDuplicates, flaggedCount };
     },
     [dataMode, transactions]
   );
@@ -298,13 +368,42 @@ export function MoolaProvider({ children }: { children: ReactNode }) {
 
       // Deterministic unique review progress (never farms on repeat edits)
       if (!wasReviewedBefore) {
-        setWorldProgress((prev) => ({
-          ...prev,
-          reviewedUniqueIds: [...prev.reviewedUniqueIds, txId],
-        }));
+        const prevWorld = deriveWorldState(transactions, worldProgress, goal);
+        const nextTransactions = transactions.map((t) =>
+          t.id === txId
+            ? {
+                ...t,
+                category: nextDirection === 'debit' ? category : null,
+                reviewStatus: 'confirmed' as const,
+                direction: nextDirection,
+              }
+            : t
+        );
+        const nextProgress: WorldProgress = {
+          ...worldProgress,
+          reviewedUniqueIds: [...worldProgress.reviewedUniqueIds, txId],
+        };
+        const nextWorld = deriveWorldState(nextTransactions, nextProgress, goal);
+
+        const newlyUnlocked: string[] = [];
+        nextWorld.buildings.forEach((b, i) => {
+          if (b.unlocked && !prevWorld.buildings[i]?.unlocked) {
+            newlyUnlocked.push(b.buildingName);
+          }
+        });
+        nextWorld.decorations.forEach((d, i) => {
+          if (d.unlocked && !prevWorld.decorations[i]?.unlocked) {
+            newlyUnlocked.push(d.name);
+          }
+        });
+        if (newlyUnlocked.length > 0) {
+          setSessionUnlocks((prev) => Array.from(new Set([...prev, ...newlyUnlocked])));
+        }
+
+        setWorldProgress(nextProgress);
       }
     },
-    [transactions, worldProgress.reviewedUniqueIds]
+    [goal, transactions, worldProgress]
   );
 
   const skipReview = useCallback(
@@ -438,6 +537,7 @@ export function MoolaProvider({ children }: { children: ReactNode }) {
     ledgerSummary,
     worldState,
     pendingTransactions,
+    sessionUnlocks,
     canUndo: undoStack.length > 0,
     lastToast,
     clearToast,
@@ -446,6 +546,7 @@ export function MoolaProvider({ children }: { children: ReactNode }) {
     resetDemoData,
     clearAllData,
     importTransaction,
+    importBatchTransactions,
     confirmReview,
     skipReview,
     undoLastReview,

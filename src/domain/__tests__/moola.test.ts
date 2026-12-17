@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseBatchInput } from '../batchParser';
 import { checkDuplicateTransaction } from '../dedupe';
 import { buildInsight, summarizeLedger } from '../ledger';
 import { formatMoney, parseMajorStringToMinor } from '../money';
@@ -179,5 +180,50 @@ describe('Deduplication & ledger acceptance criteria', () => {
     uniqueSet.add('tx-1');
     uniqueSet.add('tx-1');
     expect(uniqueSet.size).toBe(1);
+  });
+});
+
+describe('Gmail Bridge & batch parser', () => {
+  it('extracts Gmail Apps Script log wrapped in MOOLA markers and deduplicates within batch', () => {
+    const rawLog = `2026-12-17 17:00:00 Info ===MOOLA_START===
+2026-12-17 17:00:00 Info ${JSON.stringify([
+      {
+        messageId: 'gm-1',
+        from: 'GeNS@gtbank.com',
+        subject: 'GTBank Alert',
+        date: '2026-12-17T10:00:00.000Z',
+        body: 'Amt: NGN5,000.00 DR\nDesc: POS/CHOWDECK\nRef: GTB100',
+      },
+      {
+        messageId: 'gm-1',
+        from: 'GeNS@gtbank.com',
+        subject: 'GTBank Alert',
+        date: '2026-12-17T10:00:00.000Z',
+        body: 'Amt: NGN5,000.00 DR\nDesc: POS/CHOWDECK\nRef: GTB100',
+      },
+    ])}
+2026-12-17 17:00:00 Info ===MOOLA_END===`;
+
+    const summary = parseBatchInput(rawLog, [], []);
+    expect(summary.kind).toBe('gmail_json');
+    expect(summary.items).toHaveLength(2);
+    expect(summary.items[0].duplicateStatus).toBe('unique');
+    expect(summary.items[1].duplicateStatus).toBe('exact_duplicate');
+  });
+
+  it('splits multi-receipt text separated by ---', () => {
+    const multi = `OPay Alert: Transfer of ₦2,500.00 to Bolt Ride successful. Ref: OPY111
+---
+Paystack Receipt
+Paid to: MedPlus Pharmacy
+Amount: NGN 4,200.00
+Status: Successful
+Reference: PSK222`;
+
+    const summary = parseBatchInput(multi, [], []);
+    expect(summary.kind).toBe('multi_text');
+    expect(summary.items).toHaveLength(2);
+    expect(summary.items[0].tx.amountMinor).toBe(250000);
+    expect(summary.items[1].tx.amountMinor).toBe(420000);
   });
 });

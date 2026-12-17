@@ -36,6 +36,7 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
     canUndo,
     reducedMotion,
     worldState,
+    sessionUnlocks,
     ledgerSummary,
     activeCurrency,
     setActiveTab,
@@ -399,6 +400,32 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
             <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>{insight.headline}</div>
             <div className="caption" style={{ fontSize: 13 }}>{insight.detail}</div>
           </div>
+
+          {sessionUnlocks.length > 0 && (
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 16,
+                background: '#FEF7E0',
+                border: '1px solid #F5D578',
+              }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#6C5313', marginBottom: 6 }}>
+                New in your 3D city from this review:
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {sessionUnlocks.map((label) => (
+                  <span
+                    key={label}
+                    className="pill-chip"
+                    style={{ minHeight: 26, fontSize: 12, background: '#FFFFFF' }}
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <button

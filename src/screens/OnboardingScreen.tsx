@@ -25,7 +25,11 @@ const ORBIT_ITEMS = [
   { label: 'Private', icon: Lock, bg: '#DDE8D3', fg: '#163D2B', angle: 225 },
 ];
 
-export function OnboardingScreen({ onOpenImport }: { onOpenImport: () => void }) {
+export function OnboardingScreen({
+  onOpenImport,
+}: {
+  onOpenImport: (tab?: 'gmail' | 'paste' | 'manual') => void;
+}) {
   const { startDemoMode, startEmptyMode, reducedMotion } = useMoola();
   const [step, setStep] = useState<'promise' | 'source'>('promise');
 
@@ -263,30 +267,42 @@ export function OnboardingScreen({ onOpenImport }: { onOpenImport: () => void })
         </div>
       </div>
 
-      {/* Option 3: Honest Gmail status disclosure */}
+      {/* Option 3: Gmail Apps Script Bridge (Zero GCP setup) */}
       <div
         className="card"
         style={{
-          background: 'var(--surface-muted)',
+          background: 'var(--surface)',
           display: 'flex',
           flexDirection: 'column',
-          gap: 8,
+          gap: 10,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 15 }}>
-            <Mail size={16} /> Connect Gmail
+            <Mail size={16} color="var(--brand-primary)" /> Connect Gmail (1-Min Bridge)
           </span>
-          <span className="pill-chip" style={{ minHeight: 24, fontSize: 11 }}>
-            Not configured
+          <span
+            className="pill-chip"
+            style={{ minHeight: 24, fontSize: 11, background: 'var(--brand-accent)' }}
+          >
+            Zero GCP setup
           </span>
         </div>
-        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-          <strong>Honest access notice:</strong> When enabled on a secure backend, Gmail uses
-          restricted <code>gmail.readonly</code> scope (not receipt-only at the Google OAuth
-          layer), filtered locally to selected payment senders and date ranges. Disabled in
-          this static client build—no inbox access is requested.
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+          Pull real payment alerts from your Gmail without Cloud Console approval. Runs a
+          short sender-filtered script inside your own Google account and imports the receipts
+          into memory.
         </p>
+        <button
+          type="button"
+          className="pill-btn pill-btn-primary"
+          onClick={() => {
+            startEmptyMode();
+            onOpenImport('gmail');
+          }}
+        >
+          Sync via Gmail Bridge <ArrowRight size={16} />
+        </button>
       </div>
     </div>
   );

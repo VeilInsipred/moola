@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
-import { ImportModal } from './components/ImportModal';
+import { ImportModal, type ImportTab } from './components/ImportModal';
 import { InsightsScreen } from './screens/InsightsScreen';
 import { OnboardingScreen } from './screens/OnboardingScreen';
 import { ReviewScreen } from './screens/ReviewScreen';
@@ -18,6 +18,12 @@ function MoolaShell() {
     clearToast,
   } = useMoola();
   const [importOpen, setImportOpen] = useState(false);
+  const [importTab, setImportTab] = useState<ImportTab>('paste');
+
+  const openImport = (tab: ImportTab = 'paste') => {
+    setImportTab(tab);
+    setImportOpen(true);
+  };
 
   useEffect(() => {
     if (!lastToast) return;
@@ -61,23 +67,27 @@ function MoolaShell() {
         </AnimatePresence>
 
         {!hasCompletedOnboarding ? (
-          <OnboardingScreen onOpenImport={() => setImportOpen(true)} />
+          <OnboardingScreen onOpenImport={openImport} />
         ) : (
           <>
             {activeTab === 'today' && (
-              <TodayScreen onOpenImport={() => setImportOpen(true)} />
+              <TodayScreen onOpenImport={() => openImport('paste')} />
             )}
             {activeTab === 'review' && (
-              <ReviewScreen onOpenImport={() => setImportOpen(true)} />
+              <ReviewScreen onOpenImport={() => openImport('paste')} />
             )}
             {activeTab === 'world' && <WorldScreen />}
             {activeTab === 'insights' && <InsightsScreen />}
 
-            <BottomNav onOpenImport={() => setImportOpen(true)} />
+            <BottomNav onOpenImport={() => openImport('paste')} />
           </>
         )}
 
-        <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+        <ImportModal
+          open={importOpen}
+          initialTab={importTab}
+          onClose={() => setImportOpen(false)}
+        />
       </main>
     </div>
   );
