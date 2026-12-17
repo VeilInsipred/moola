@@ -402,8 +402,12 @@ function extractDate(text: string, dateHeader: string | null): string {
   const explicitDate = text.match(
     /(?:date|time|occurred(?:\s*at)?)\s*[:\-]?\s*([A-Za-z0-9,\s:\-\/]+(?:AM|PM)?)/i
   );
-  const candidate = explicitDate?.[1]?.trim() || dateHeader;
-  if (candidate) {
+  // Try the in-body timestamp first, then the email Date: header. A body match
+  // can be a false positive ("Alert 39 dated 2026-12-17..."), so fall through
+  // to the header instead of stamping the message with the current time.
+  const candidates = [explicitDate?.[1]?.trim(), dateHeader];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
     const parsed = Date.parse(candidate);
     if (!Number.isNaN(parsed)) {
       return new Date(parsed).toISOString();

@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { buildInsight } from '../domain/ledger';
 import { formatMoney } from '../domain/money';
@@ -42,6 +42,19 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
   const [activityFilter, setActivityFilter] = useState<
     'all' | 'pending' | 'expenses' | 'income' | 'excluded'
   >('all');
+
+  // Sheets are dismissible with Escape, like the import modal
+  useEffect(() => {
+    if (!selectedTx && !showPrivacySheet) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedTx(null);
+        setShowPrivacySheet(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTx, showPrivacySheet]);
 
   const filteredTransactions = useMemo(() => {
     return transactions.filter((tx) => {
@@ -120,7 +133,7 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
 
       {/* Currency pills if multiple currencies exist (never summed together) */}
       {ledgerSummary.currencies.length > 1 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto' }}>
+        <div className="h-scroll" style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto' }}>
           <span className="caption">Currency:</span>
           {ledgerSummary.currencies.map((curr) => (
             <button
@@ -284,7 +297,7 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
               height: 34,
               borderRadius: 10,
               background:
-                insight.tone === 'attention' ? '#FEF5DF' : 'var(--brand-secondary)',
+                insight.tone === 'attention' ? 'var(--surface-caution)' : 'var(--brand-secondary)',
               color: 'var(--brand-primary)',
               display: 'flex',
               alignItems: 'center',
@@ -316,13 +329,13 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
               marginBottom: 8,
             }}
           >
-            <h2 className="section-heading" style={{ fontSize: 18 }}>
+            <h2 className="section-heading">
               Recent activity
             </h2>
             <span className="caption">{filteredTransactions.length} shown</span>
           </div>
 
-          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 10, paddingBottom: 2 }}>
+          <div className="h-scroll" style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 10, paddingBottom: 2 }}>
             {(
               [
                 { id: 'all', label: 'All' },
@@ -373,7 +386,7 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
                         borderRadius: 13,
                         background:
                           tx.reviewStatus === 'pending'
-                            ? '#FEF5DF'
+                            ? 'var(--surface-caution)'
                             : 'var(--surface-muted)',
                         color: 'var(--brand-primary)',
                         display: 'flex',
@@ -421,7 +434,7 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
                         {tx.status !== 'completed' && (
                           <span
                             style={{
-                              color: tx.status === 'failed' ? 'var(--error)' : '#8F6A10',
+                              color: tx.status === 'failed' ? 'var(--error)' : 'var(--ink-caution)',
                               fontWeight: 700,
                             }}
                           >
@@ -430,7 +443,7 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
                         )}
                         {tx.excluded && <span>· excluded</span>}
                         {tx.potentialDuplicateOf && (
-                          <span style={{ color: '#8F6A10', fontWeight: 700 }}>
+                          <span style={{ color: 'var(--ink-caution)', fontWeight: 700 }}>
                             · possible duplicate
                           </span>
                         )}
@@ -541,8 +554,8 @@ export function TodayScreen({ onOpenImport }: { onOpenImport: () => void }) {
                   gap: 8,
                   padding: '10px 12px',
                   borderRadius: 12,
-                  background: '#FEF7E0',
-                  color: '#6C5313',
+                  background: 'var(--surface-warning)',
+                  color: 'var(--ink-warning)',
                   fontSize: 12.5,
                 }}
               >

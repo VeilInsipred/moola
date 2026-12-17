@@ -100,7 +100,19 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
   useEffect(() => {
     if (!currentTx) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // Never hijack keys from form controls or while a sheet/modal is open —
+      // arrows inside the import sheet must not review cards behind it.
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target.isContentEditable ||
+        target.closest('[role="dialog"]')
+      ) {
+        return;
+      }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         handleSkip();
@@ -144,7 +156,7 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
       {/* Top Bar */}
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
-          <h1 className="page-heading" style={{ color: '#FFFFFF', fontSize: 24 }}>
+          <h1 className="page-heading" style={{ color: '#FFFFFF' }}>
             Review
           </h1>
           <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#DDE8D3' }}>
@@ -203,7 +215,7 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
                 style={{
                   position: 'absolute',
                   inset: '10px 10px -8px 10px',
-                  background: '#EBECE4',
+                  background: 'var(--surface-muted)',
                   borderRadius: 24,
                   opacity: 0.72,
                   transform: 'scale(0.96)',
@@ -234,7 +246,7 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
                 borderRadius: 12,
                 background: 'rgba(245, 213, 120, 0.18)',
                 border: '1px solid rgba(245, 213, 120, 0.45)',
-                color: '#F5D578',
+                color: 'var(--brand-reward)',
                 fontSize: 12.5,
                 fontWeight: 600,
                 textAlign: 'center',
@@ -245,7 +257,7 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
           )}
 
           {/* Transaction Type Row */}
-          <div style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
+          <div className="h-scroll" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
             {TYPE_OPTIONS.map((opt) => {
               const active = selectedDirection === opt.id;
               return (
@@ -284,7 +296,7 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
                 }}
               >
                 <span>Select category</span>
-                <span>Keys 1–8 · ← Skip · → Confirm</span>
+                <span className="kbd-hint">Keys 1–8 · ← Skip · → Confirm</span>
               </div>
               <div
                 style={{
@@ -406,11 +418,11 @@ export function ReviewScreen({ onOpenImport }: { onOpenImport: () => void }) {
               style={{
                 padding: '12px 14px',
                 borderRadius: 16,
-                background: '#FEF7E0',
-                border: '1px solid #F5D578',
+                background: 'var(--surface-warning)',
+                border: '1px solid var(--brand-reward)',
               }}
             >
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#6C5313', marginBottom: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-warning)', marginBottom: 6 }}>
                 New in your 3D city from this review:
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -535,7 +547,7 @@ function SwipeReceiptCard({
               right: 16,
               padding: '4px 10px',
               borderRadius: 9999,
-              background: canConfirm ? 'var(--brand-accent)' : '#FEF5DF',
+              background: canConfirm ? 'var(--brand-accent)' : 'var(--surface-caution)',
               color: 'var(--text-primary)',
               fontSize: 12,
               fontWeight: 800,
@@ -551,8 +563,8 @@ function SwipeReceiptCard({
               left: 16,
               padding: '4px 10px',
               borderRadius: 9999,
-              background: '#FCECE9',
-              color: '#8E352B',
+              background: 'var(--surface-error)',
+              color: 'var(--ink-error)',
               fontSize: 12,
               fontWeight: 800,
             }}
@@ -573,7 +585,7 @@ function SwipeReceiptCard({
       </div>
 
       <div style={{ margin: '16px 0' }}>
-        <div className="hero-amount" style={{ fontSize: 38, color: 'var(--brand-primary)' }}>
+        <div className="hero-amount" style={{ color: 'var(--brand-primary)' }}>
           {formatMoney(tx.amountMinor, tx.currency)}
         </div>
         <div style={{ fontSize: 18, fontWeight: 700, marginTop: 6 }}>{tx.recipient}</div>
@@ -619,9 +631,9 @@ function SwipeReceiptCard({
             style={{
               minHeight: 30,
               fontSize: 12,
-              background: '#FEF7E0',
-              borderColor: '#F5D578',
-              color: '#6C5313',
+              background: 'var(--surface-warning)',
+              borderColor: 'var(--brand-reward)',
+              color: 'var(--ink-warning)',
             }}
           >
             Unknown purpose · choose below

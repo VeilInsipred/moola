@@ -20,6 +20,14 @@
   --success: #28784F;
   --error: #C65D50;
 
+  /* Semantic surfaces & inks (tints of Butter / Muted Coral for inline feedback) */
+  --surface-caution: #FEF5DF;
+  --surface-warning: #FEF7E0;
+  --surface-error: #FCECE9;
+  --ink-caution: #8F6A10;
+  --ink-warning: #6C5313;
+  --ink-error: #8E352B;
+
   /* Geometry */
   --radius-sm: 8px;
   --radius-md: 12px;

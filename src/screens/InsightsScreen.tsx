@@ -408,8 +408,8 @@ export function InsightsScreen() {
                   aria-label={`Remove learned rule for ${rule.displayMerchant}`}
                   onClick={() => deleteMerchantRule(rule.id)}
                   style={{
-                    width: 36,
-                    height: 36,
+                    width: 44,
+                    height: 44,
                     borderRadius: 9999,
                     display: 'inline-flex',
                     alignItems: 'center',

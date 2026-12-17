@@ -71,6 +71,16 @@ export function ImportModal({
     }
   }, [open, initialTab]);
 
+  // Escape closes the sheet, matching standard modal behavior
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   // Paste / Gmail batch state
   const [rawText, setRawText] = useState('');
   const [gmailOutput, setGmailOutput] = useState('');
@@ -285,7 +295,7 @@ export function ImportModal({
             </div>
 
             {/* Pill switcher */}
-            <div style={{ display: 'flex', gap: 8, marginBottom: 16, overflowX: 'auto' }}>
+            <div className="h-scroll" style={{ display: 'flex', gap: 8, marginBottom: 16, overflowX: 'auto' }}>
               <button
                 type="button"
                 className={`pill-chip ${tab === 'gmail' ? 'active' : ''}`}
@@ -327,9 +337,9 @@ export function ImportModal({
                   gap: 8,
                   padding: '10px 12px',
                   borderRadius: 12,
-                  background: '#FCECE9',
+                  background: 'var(--surface-error)',
                   border: '1px solid rgba(198, 93, 80, 0.35)',
-                  color: '#8E352B',
+                  color: 'var(--ink-error)',
                   fontSize: 13,
                   fontWeight: 500,
                   marginBottom: 12,
@@ -350,8 +360,10 @@ export function ImportModal({
                   </div>
                   <p className="caption" style={{ margin: 0, fontSize: 12.5, color: 'var(--text-primary)' }}>
                     Runs safely inside your own Google account via Apps Script—no Google Cloud
-                    OAuth approval needed. Searches only Nigerian bank & fintech senders from
-                    the last 30 days.
+                    OAuth approval needed. Reads mail with a read-only Gmail scope (nothing is
+                    sent, deleted or changed), searches Nigerian bank & fintech senders from
+                    the last 30 days, and also writes a readable table to a
+                    “Moola Gmail Export” sheet.
                   </p>
                 </div>
 
@@ -385,8 +397,10 @@ export function ImportModal({
                     Step 2 · Run it in script.google.com & copy the log
                   </div>
                   <p className="caption" style={{ margin: 0, fontSize: 12.5 }}>
-                    Click <strong>New project</strong> → paste → hit <strong>Run</strong> →
-                    approve your own script → copy the Execution Log output.
+                    Click <strong>New project</strong> → paste → run <strong>testConnection</strong>{' '}
+                    first (approve the read-only prompt; it must end with{' '}
+                    <strong>===MOOLA_TEST_OK===</strong>), then run{' '}
+                    <strong>exportMoolaReceipts</strong> and copy the log output.
                   </p>
 
                   <div
@@ -417,7 +431,7 @@ export function ImportModal({
                     className="textarea-field"
                     style={{ minHeight: 96, fontSize: 12.5 }}
                     aria-label="Gmail Apps Script output"
-                    placeholder="Paste the Execution Log (or JSON array) from script.google.com..."
+                    placeholder="Paste the log between ===MOOLA_START=== and ===MOOLA_END=== (or a JSON array) from script.google.com..."
                     value={gmailOutput}
                     onChange={(e) => {
                       setGmailOutput(e.target.value);
@@ -469,7 +483,7 @@ export function ImportModal({
                       />
                     </label>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4 }}>
+                  <div className="h-scroll" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4 }}>
                     {SAMPLE_RECEIPT_PRESETS.map((preset) => (
                       <button
                         key={preset.id}
@@ -506,7 +520,7 @@ export function ImportModal({
 
                 {pasteBatch && pasteBatch.items.length === 0 && pasteBatch.errors.length > 0 && (
                   <div className="card" style={{ borderColor: 'rgba(198, 93, 80, 0.4)' }}>
-                    <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, color: '#8E352B' }}>
+                    <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, color: 'var(--ink-error)' }}>
                       {pasteBatch.errors[0].reason}
                     </p>
                     <button
@@ -563,9 +577,9 @@ export function ImportModal({
                           fontSize: 11,
                           background:
                             singleItem.tx.status === 'failed'
-                              ? '#FCECE9'
+                              ? 'var(--surface-error)'
                               : singleItem.tx.status === 'pending'
-                                ? '#FEF5DF'
+                                ? 'var(--surface-caution)'
                                 : 'var(--brand-secondary)',
                         }}
                       >
@@ -579,8 +593,8 @@ export function ImportModal({
                           fontSize: 12,
                           padding: '8px 10px',
                           borderRadius: 10,
-                          background: '#FEF7E0',
-                          color: '#6C5313',
+                          background: 'var(--surface-warning)',
+                          color: 'var(--ink-warning)',
                         }}
                       >
                         {singleItem.warnings.map((w, idx) => (

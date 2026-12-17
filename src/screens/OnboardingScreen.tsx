@@ -290,7 +290,7 @@ export function OnboardingScreen({
         </div>
         <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
           Pull real payment alerts from your Gmail without Cloud Console approval. Runs a
-          short sender-filtered script inside your own Google account and imports the receipts
+          short read-only script inside your own Google account and imports the receipts
           into memory.
         </p>
         <button

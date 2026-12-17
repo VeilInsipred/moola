@@ -93,6 +93,10 @@ export function WorldScreen() {
       ? Math.min(100, Math.round((goal.savedMinor / goal.targetMinor) * 100))
       : 0;
 
+  // Progress toward the next level (3 reviews per level) — a fresh level
+  // restarts near-empty instead of falsely reading 100%.
+  const levelProgressPct = Math.round(((worldState.reviewedUniqueCount % 3) / 3) * 100);
+
   const fallbackEl = (
     <WorldFallback
       buildings={worldState.buildings}
@@ -153,12 +157,10 @@ export function WorldScreen() {
           <div
             style={{
               height: '100%',
-              width: `${Math.min(
-                100,
-                Math.round(((worldState.reviewedUniqueCount % 3) / 3) * 100) || (worldState.reviewedUniqueCount > 0 ? 100 : 8)
-              )}%`,
+              width: `${Math.max(8, levelProgressPct)}%`,
               background: 'var(--brand-accent)',
               borderRadius: 9999,
+              transition: reducedMotion ? 'none' : 'width 240ms ease',
             }}
           />
         </div>
@@ -245,7 +247,7 @@ export function WorldScreen() {
               type="button"
               aria-label="Close building panel"
               onClick={() => setSelectedCategory(null)}
-              style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              style={{ width: 44, height: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             >
               <X size={16} />
             </button>

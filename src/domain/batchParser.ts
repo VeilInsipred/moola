@@ -1,6 +1,8 @@
 import { checkDuplicateTransaction } from './dedupe';
 import { parseReceiptText } from './parser';
 import type { MerchantRule, Transaction } from './types';
+// Single source of truth: the copy-pasteable Apps Script lives next to package.json.
+import gmailBridgeScript from '../../gmail-bridge.gs?raw';
 
 export interface GmailBridgeMessage {
   messageId?: string;
@@ -23,58 +25,57 @@ export interface BatchParseSummary {
   kind: 'gmail_json' | 'multi_text' | 'single_text';
 }
 
-export const GMAIL_APPS_SCRIPT = `// Moola Gmail Receipt Bridge (Zero Google Cloud Console setup)
-// 1. Open https://script.google.com -> New project
-// 2. Paste this code, click Run, and approve your own script
-// 3. Copy the JSON output from Execution Log into Moola
+export const GMAIL_APPS_SCRIPT = gmailBridgeScript;
 
-function exportMoolaReceipts() {
-  var query = 'from:(gtbank OR accessbank OR zenithbank OR uba OR opay OR kuda OR palmpay OR moniepoint OR paystack OR flutterwave) newer_than:30d';
-  var threads = GmailApp.search(query, 0, 20);
-  var out = [];
+// Apps Script prefixes every Execution Log line with a timestamp and level.
+// The real format (verified against a live execution log) is tab-separated and
+// time-only — "7:51:23 PM\tInfo\t<payload>" — while older editors used
+// "2026-12-17 17:00:00 Info", "12/17/2026, 7:51:23 PM INFO" or ISO timestamps.
+// Whitespace is matched with \s* because the separators are tabs, not spaces.
+const LOG_LINE_PREFIX_PATTERNS: RegExp[] = [
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\s*(?:[A-Za-z]{2,})?\s*/i,
+  /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s*(?:[A-Za-z]{2,})?\s*/i,
+  /^\d{1,2}\/\d{1,2}\/\d{4},?\s+\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM)?\s*(?:[A-Za-z]{2,})?\s*/i,
+  /^\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM)?\s*(?:[A-Za-z]{2,})?\s*/i,
+];
 
-  for (var i = 0; i < threads.length; i++) {
-    var msgs = threads[i].getMessages();
-    for (var j = 0; j < msgs.length; j++) {
-      var m = msgs[j];
-      out.push({
-        messageId: m.getId(),
-        from: m.getFrom(),
-        subject: m.getSubject(),
-        date: m.getDate().toISOString(),
-        body: (m.getPlainBody() || '').slice(0, 2000)
-      });
-    }
-  }
-  Logger.log('===MOOLA_START===');
-  Logger.log(JSON.stringify(out));
-  Logger.log('===MOOLA_END===');
-}`;
+/**
+ * Strips log line prefixes and re-joins the chunked JSON lines the Apps Script
+ * emits. JSON.stringify never contains literal newlines, so dropping the
+ * newlines between log entries reconstructs the original payload exactly —
+ * and is harmless for pretty-printed JSON, where newlines are only whitespace.
+ */
+function normalizeLogOutput(raw: string): string {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => LOG_LINE_PREFIX_PATTERNS.reduce((acc, pattern) => acc.replace(pattern, ''), line))
+    .join('');
+}
 
 function extractJsonPayload(raw: string): GmailBridgeMessage[] | null {
-  let candidate = raw.trim();
+  // Support pasting directly from the Apps Script Execution Log (timestamped,
+  // marker-wrapped or chunked) as well as a bare JSON array.
+  let candidate = normalizeLogOutput(raw).trim();
 
-  // Support pasting directly from Google Apps Script Execution Log (with ===MOOLA_START=== markers or timestamps)
   const markerMatch = candidate.match(/===MOOLA_START===([\s\S]*?)===MOOLA_END===/);
   if (markerMatch) {
-    candidate = markerMatch[1]
-      .replace(/^\d{4}-\d{2}-\d{2}.*?Info\s+/gm, '')
-      .trim();
+    candidate = markerMatch[1].trim();
   }
 
-  // Fallback: find outermost JSON array [...]
-  if (!candidate.startsWith('[')) {
-    const startIdx = candidate.indexOf('[');
-    const endIdx = candidate.lastIndexOf(']');
-    if (startIdx !== -1 && endIdx > startIdx) {
-      candidate = candidate.slice(startIdx, endIdx + 1);
-    }
-  }
+  // Try the payload as-is first, then fall back to the outermost JSON array [...]
+  // so stray text around (or inside) the markers never breaks the import.
+  const direct = parseJsonMessageArray(candidate);
+  if (direct) return direct;
 
-  if (!candidate.startsWith('[')) return null;
+  const startIdx = candidate.indexOf('[');
+  const endIdx = candidate.lastIndexOf(']');
+  if (startIdx === -1 || endIdx <= startIdx) return null;
+  return parseJsonMessageArray(candidate.slice(startIdx, endIdx + 1));
+}
 
+function parseJsonMessageArray(text: string): GmailBridgeMessage[] | null {
   try {
-    const parsed = JSON.parse(candidate);
+    const parsed = JSON.parse(text);
     if (!Array.isArray(parsed)) return null;
     const valid = parsed.filter(
       (item) => item && typeof item === 'object' && ('body' in item || 'subject' in item)
